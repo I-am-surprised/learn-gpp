@@ -1,0 +1,9 @@
+[book]
+title = "游戏编程模式学习笔记"
+authors = ["zuoyunlong"]
+language = "zh"
+
+[output.html]
+additional-css = ["./theme/catppuccin.css"]
+default-theme = "latte"
+preferred-dark-theme = "mocha"
