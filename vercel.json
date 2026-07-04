@@ -1,0 +1,8 @@
+{
+  "builds": [
+    {
+      "src": "book/**",
+      "use": "@vercel/static"
+    }
+  ]
+}
