@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>命令模式 - 棋盘移动 Demo</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: #1e1e2e;
+        color: #cdd6f4;
+        display: flex;
+        justify-content: center;
+        padding: 40px 20px;
+      }
+      .container {
+        display: flex;
+        gap: 30px;
+        align-items: flex-start;
+      }
+      .left {
+        text-align: center;
+      }
+      h1 {
+        font-size: 20px;
+        margin-bottom: 16px;
+      }
+      canvas {
+        border: 2px solid #45475a;
+        border-radius: 4px;
+        background: #313244;
+      }
+      .controls {
+        margin-top: 14px;
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 6px 16px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        background: #45475a;
+        color: #cdd6f4;
+      }
+      button:hover {
+        background: #585b70;
+      }
+      button:active {
+        background: #6c7086;
+      }
+      .right {
+        min-width: 200px;
+      }
+      .right h2 {
+        font-size: 16px;
+        margin-bottom: 10px;
+      }
+      .history {
+        list-style: none;
+        font-size: 13px;
+        max-height: 300px;
+        overflow-y: auto;
+      }
+      .history li {
+        padding: 4px 8px;
+        border-radius: 3px;
+        margin-bottom: 2px;
+        background: #313244;
+      }
+      .history li.current {
+        background: #45475a;
+        font-weight: bold;
+      }
+      .info {
+        margin-top: 10px;
+        font-size: 12px;
+        color: #a6adc8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="left">
+        <h1>命令模式 — 网格移动</h1>
+        <canvas id="board" width="320" height="320"></canvas>
+        <div class="controls">
+          <button onclick="move('up')">↑ 上</button>
+          <button onclick="move('left')">← 左</button>
+          <button onclick="move('right')">→ 右</button>
+          <button onclick="move('down')">↓ 下</button>
+          <button onclick="undo()">↩ 撤销 (Ctrl+Z)</button>
+          <button onclick="redo()">↪ 重做 (Ctrl+Y)</button>
+        </div>
+        <div class="info">操作历史：下方列表，当前高亮为最后一步</div>
+      </div>
+      <div class="right">
+        <h2>命令历史</h2>
+        <ul class="history" id="history"></ul>
+      </div>
+    </div>
+
+    <script>
+      // ============================================================
+      //  1. 棋盘状态（被命令修改的对象）
+      // ============================================================
+      const COLS = 8,
+        ROWS = 8,
+        CELL = 40; // 8x8 格子，每格 40px
+      const canvas = document.getElementById("board");
+      const ctx = canvas.getContext("2d");
+      let player = { x: 3, y: 3 }; // 棋子初始位置 (3,3)
+
+      // ============================================================
+      //  2. 命令模式核心 —— MoveCommand
+      //     把"移动"这个动作封装成一个对象
+      // ============================================================
+      class MoveCommand {
+        constructor(player, dx, dy) {
+          this.player = player; // 操作的目标对象
+          this.dx = dx; // X 方向偏移量
+          this.dy = dy; // Y 方向偏移量
+          this.xBefore = 0; // 执行前的位置（用于撤销）
+          this.yBefore = 0;
+        }
+
+        execute() {
+          // 记住旧位置 → 执行移动
+          this.xBefore = this.player.x;
+          this.yBefore = this.player.y;
+          this.player.x = clamp(this.player.x + this.dx, 0, COLS - 1);
+          this.player.y = clamp(this.player.y + this.dy, 0, ROWS - 1);
+        }
+
+        undo() {
+          // 回退到旧位置
+          this.player.x = this.xBefore;
+          this.player.y = this.yBefore;
+        }
+
+        // 用于历史列表的描述文字
+        get label() {
+          const dirs = { "0,-1": "↑", "0,1": "↓", "-1,0": "←", "1,0": "→" };
+          return dirs[`${this.dx},${this.dy}`] || "?";
+        }
+      }
+
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      // ============================================================
+      //  3. 命令历史管理 —— 多级撤销 / 重做
+      // ============================================================
+      const history = []; // 命令列表
+      let currentIndex = -1; // "当前"命令的指针（-1 表示没有命令）
+
+      function execute(cmd) {
+        // 如果用户在撤销后执行了新命令，清除"未来"的已撤销命令
+        history.splice(currentIndex + 1);
+        cmd.execute();
+        history.push(cmd);
+        currentIndex = history.length - 1;
+        draw();
+      }
+
+      function undo() {
+        if (currentIndex < 0) return;
+        history[currentIndex].undo();
+        currentIndex--;
+        draw();
+      }
+
+      function redo() {
+        if (currentIndex >= history.length - 1) return;
+        currentIndex++;
+        history[currentIndex].execute();
+        draw();
+      }
+
+      // ============================================================
+      //  4. 方向 → 偏移量映射（类似文章里的 InputHandler）
+      // ============================================================
+      const DIRECTION = {
+        up: { dx: 0, dy: -1 },
+        down: { dx: 0, dy: 1 },
+        left: { dx: -1, dy: 0 },
+        right: { dx: 1, dy: 0 },
+      };
+
+      function move(direction) {
+        const d = DIRECTION[direction];
+        execute(new MoveCommand(player, d.dx, d.dy));
+      }
+
+      // ============================================================
+      //  5. 渲染：画棋盘、画棋子、画历史列表
+      // ============================================================
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 画网格线
+        ctx.strokeStyle = "#585b70";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= COLS; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * CELL, 0);
+          ctx.lineTo(i * CELL, canvas.height);
+          ctx.stroke();
+        }
+        for (let i = 0; i <= ROWS; i++) {
+          ctx.beginPath();
+          ctx.moveTo(0, i * CELL);
+          ctx.lineTo(canvas.width, i * CELL);
+          ctx.stroke();
+        }
+
+        // 画棋子
+        const cx = player.x * CELL + CELL / 2;
+        const cy = player.y * CELL + CELL / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, CELL / 3, 0, Math.PI * 2);
+        ctx.fillStyle = "#f38ba8";
+        ctx.fill();
+        ctx.strokeStyle = "#cdd6f4";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 更新历史列表
+        renderHistory();
+      }
+
+      function renderHistory() {
+        const ul = document.getElementById("history");
+        ul.innerHTML = "";
+        for (let i = history.length - 1; i >= 0; i--) {
+          const li = document.createElement("li");
+          li.textContent = `[${i}] ${history[i].label}  → (${history[i].player.x},${history[i].player.y})`;
+          if (i === currentIndex) li.classList.add("current");
+          ul.appendChild(li);
+        }
+      }
+
+      // ============================================================
+      //  6. 键盘快捷键支持
+      // ============================================================
+      document.addEventListener("keydown", (e) => {
+        if (e.ctrlKey && e.key === "z") {
+          e.preventDefault();
+          undo();
+        }
+        if (e.ctrlKey && e.key === "y") {
+          e.preventDefault();
+          redo();
+        }
+      });
+
+      // 首次渲染
+      draw();
+    </script>
+  </body>
+</html>

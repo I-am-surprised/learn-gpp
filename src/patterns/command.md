@@ -380,4 +380,10 @@ function makeMoveUnitCommand(unit, x, y) {
 
 ---
 
+## 实践 Demo
+
+> [命令模式 - 棋盘移动](../demos/command/index.html)
+
+---
+
 ## 笔记与思考
