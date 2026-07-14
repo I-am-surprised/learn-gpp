@@ -37,7 +37,7 @@
             const path_to_root = "";
             const default_light_theme = "latte";
             const default_dark_theme = "mocha";
-            window.path_to_searchindex_js = "searchindex-94fcb31d.js";
+            window.path_to_searchindex_js = "searchindex-7b5ed3b6.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-f0bf1ff2.js"></script>
@@ -487,6 +487,241 @@ if (command) {
 <h2 id="笔记与思考"><a class="header" href="#笔记与思考">笔记与思考</a></h2>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="享元模式-flyweight"><a class="header" href="#享元模式-flyweight">享元模式 (Flyweight)</a></h1>
+<blockquote>
+<p><strong>运用共享技术有效地支持大量细粒度的对象。</strong></p>
+<p>— GoF 定义</p>
+</blockquote>
+<h2 id="动机-1"><a class="header" href="#动机-1">动机</a></h2>
+<p>迷雾散去，一片壮丽的原始森林映入眼帘。古老的铁杉树不计其数，高耸入云，在你头顶形成一座绿色的穹顶。树叶交织成的彩绘玻璃将阳光打碎成一束束金色的雾状光柱。巨干之间，你能辨认出浩渺的森林延伸到远方的尽头。</p>
+<p>这就是我们游戏开发者梦寐以求的超凡场景。而这样的场景，往往得益于一个名字质朴到不能再质朴的模式：不起眼的享元（Flyweight）。</p>
+<hr>
+<h2 id="只见树木不见森林"><a class="header" href="#只见树木不见森林">只见树木，不见森林</a></h2>
+<p>我可以用几句话描述一片广袤的林地。然而，在实时游戏中<strong>真正实现</strong>它又是另一回事了。当你有一整片森林的树木塞满屏幕时，图形程序员看到的只有数以百万计的多边形——它们必须在每六十分之一秒内被塞进 GPU。</p>
+<p>我们说的是数千棵树，每棵都有包含数千个多边形的精细几何体。即使你有足够的<strong>内存</strong>来描述这片森林，为了渲染它，这些数据还得穿过总线从 CPU 传到 GPU。</p>
+<p>每棵树都关联着一大堆数据：</p>
+<ul>
+<li>定义树干、树枝和绿叶形状的多边形网格</li>
+<li>树皮和树叶的纹理</li>
+<li>在森林中的位置和朝向</li>
+<li>大小、色调等调整参数，让每棵树看起来不同</li>
+</ul>
+<p>如果写成代码，大致是这样：</p>
+<pre><code class="language-cpp">class Tree {
+ private:
+  Mesh mesh_;
+  Texture bark_;
+  Texture leaves_;
+  Vector position_;
+  double height_;
+  double thickness_;
+  Color barkTint_;
+  Color leafTint_;
+};
+</code></pre>
+<p>数据量很大，尤其是网格和纹理。一整片森林的这类对象，一帧之内全部扔给 GPU 根本吃不消。幸运的是，处理这种问题有一个久经考验的窍门。</p>
+<p>关键观察是：虽然森林里可能有成千上万棵树，但它们<strong>看起来大都差不多</strong>。它们很可能会使用<strong>同一个网格和纹理</strong>。也就是说，这些对象中的大部分字段在所有实例之间是<strong>相同的</strong>。</p>
+<p><img src="patterns/images/flyweight-trees.png" alt=""></p>
+<p>我们可以通过将对象拆分为两部分来明确地建模这一点。首先，提取所有树共有的数据，并将其移到一个单独的类中：</p>
+<pre><code class="language-cpp">class TreeModel {
+ private:
+  Mesh mesh_;
+  Texture bark_;
+  Texture leaves_;
+};
+</code></pre>
+<p>游戏中只需要<strong>一个</strong>这样的对象，因为没理由把相同的网格和纹理在内存里存上千份。然后，世界中每<strong>一棵</strong>树的<strong>实例</strong>持有一个指向共享 <code>TreeModel</code> 的<strong>引用</strong>。<code>Tree</code> 里剩下的就是实例特有的状态：</p>
+<pre><code class="language-cpp">class Tree {
+ private:
+  TreeModel* model_;
+
+  Vector position_;
+  double height_;
+  double thickness_;
+  Color barkTint_;
+  Color leafTint_;
+};
+</code></pre>
+<p>你可以这样想象：</p>
+<p><img src="patterns/images/flyweight-tree-model.png" alt=""></p>
+<p>这用来在主存中存储数据是挺好的，但对渲染没帮助。在森林出现在屏幕上之前，数据还得传输到 GPU。我们需要以显卡能理解的方式来表达这种资源共享。</p>
+<hr>
+<h2 id="一千个实例"><a class="header" href="#一千个实例">一千个实例</a></h2>
+<p>为了最小化推送到 GPU 的数据量，我们希望把共享数据——<code>TreeModel</code>——<strong>只</strong>发送一次。然后，单独地，推送每一棵树的实例独有数据——位置、颜色、大小。最后，告诉 GPU：“用那一个模型渲染所有这些实例。”</p>
+<p>幸运的是，当今的图形 API 和显卡<strong>恰好支持</strong>这种操作。具体细节很繁琐，超出了本书范围，但 Direct3D 和 OpenGL 都能做一种叫做<a href="http://en.wikipedia.org/wiki/Geometry_instancing">实例化渲染</a>的事情。</p>
+<p>在这两种 API 中，你提供两股数据流。第一股是会被多次渲染的公共数据块——在我们这个森林例子中就是网格和纹理。第二股是实例列表及其参数，用来在每次绘制时变换第一股数据。只需一次绘制调用，一整片森林就生长出来了。</p>
+<hr>
+<h2 id="享元模式"><a class="header" href="#享元模式">享元模式</a></h2>
+<p>现在我们有了一个具体例子做铺垫，我可以带你过一遍通用模式了。享元（Flyweight）——顾名思义——用于那些需要变得更“轻“的对象，通常是因为你有<strong>太多了</strong>。</p>
+<p>在实例化渲染的例子中，与其说是它们占用了太多内存，不如说是把每棵树<strong>逐一</strong>推过总线到 GPU 花了太多<strong>时间</strong>，但基本思路是一样的。</p>
+<p>该模式通过将对象的数据<strong>分离为两种</strong>来解决这个问题。第一种数据是跟特定实例无关、可以在所有实例间共享的东西。GoF 称之为<strong>内在状态</strong>（intrinsic state），但我更喜欢把它想成“上下文无关“的东西。在树的例子中，这就是几何体和纹理。</p>
+<p>其余数据是<strong>外在状态</strong>（extrinsic state），即每个实例特有的东西。在这里就是每棵树的位置、大小和颜色。就和上方的示例代码一样，该模式通过在对象出现的每个地方共享内在状态的一份拷贝来节省内存。</p>
+<p>从目前看到的来说，这看起来像是基本的资源共享，几乎不配被称为一个模式。这部分是因为在这个例子中，我们能为共享状态找出一个清晰的独立<strong>身份</strong>：<code>TreeModel</code>。</p>
+<p>我发现，在共享对象没有明确定义的独立身份时，这个模式才显得不那么明显（也因此更加巧妙）。在那些情况下，感觉更像是某个对象同时神奇地出现在多个地方。我给你看另一个例子。</p>
+<hr>
+<h2 id="落地生根"><a class="header" href="#落地生根">落地生根</a></h2>
+<p>这些树生长的地面也需要在我们的游戏中呈现。可能有草地、泥土、山丘、湖泊、河流，以及你能想象到的任何其他地形。我们让地面基于<strong>瓦片</strong>（tile）：游戏世界的表面是一个由微小瓦片组成的巨大网格。每个瓦片被一种地形类型覆盖。</p>
+<p>每种地形类型有一系列影响游戏玩法的属性：</p>
+<ul>
+<li>移动消耗（movement cost）：决定玩家通过它的速度</li>
+<li>是否为水域（water）：能否让船只通过</li>
+<li>用于渲染的纹理</li>
+</ul>
+<p>因为我们游戏程序员对效率有偏执，我们绝不会把所有这些状态存在世界中的每个瓦片里。相反，一种常见做法是用枚举表示地形类型：</p>
+<pre><code class="language-cpp">enum Terrain {
+  TERRAIN_GRASS,
+  TERRAIN_HILL,
+  TERRAIN_RIVER
+  // 其他地形……
+};
+</code></pre>
+<p>然后世界维护一个巨大的网格：</p>
+<pre><code class="language-cpp">class World {
+ private:
+  Terrain tiles_[WIDTH][HEIGHT];
+};
+</code></pre>
+<p>要获取某个瓦片的有用数据，我们这样做：</p>
+<pre><code class="language-cpp">int World::getMovementCost(int x, int y) {
+  switch (tiles_[x][y]) {
+    case TERRAIN_GRASS: return 1;
+    case TERRAIN_HILL:  return 3;
+    case TERRAIN_RIVER: return 2;
+    // 其他地形……
+  }
+}
+
+bool World::isWater(int x, int y) {
+  switch (tiles_[x][y]) {
+    case TERRAIN_GRASS: return false;
+    case TERRAIN_HILL:  return false;
+    case TERRAIN_RIVER: return true;
+    // 其他地形……
+  }
+}
+</code></pre>
+<p>你懂的。这能工作，但我觉得很丑。移动消耗和是否为水域在我看来是地形相关的<strong>数据</strong>，但这里它们被嵌进了<strong>代码</strong>里。更糟的是，一种地形类型的数据散落在多个方法中。如果能把所有这些封装在一起就好了。毕竟，这就是对象设计的初衷。</p>
+<p>如果能有一个真正的地形<strong>类</strong>就好了，像这样：</p>
+<pre><code class="language-cpp">class Terrain {
+ public:
+  Terrain(int movementCost, bool isWater, Texture texture)
+  : movementCost_(movementCost),
+    isWater_(isWater),
+    texture_(texture)
+  {}
+
+  int getMovementCost() const { return movementCost_; }
+  bool isWater() const { return isWater_; }
+  const Texture&amp; getTexture() const { return texture_; }
+
+ private:
+  int movementCost_;
+  bool isWater_;
+  Texture texture_;
+};
+</code></pre>
+<p>但我们不想为世界中的每个瓦片都承担一份这个对象的开销。仔细看这个类，你会发现里面<strong>没有任何</strong>内容是跟瓦片的<strong>位置</strong>相关的。用享元的术语来说，地形的<strong>所有</strong>状态都是“内在的“或“上下文无关的“。</p>
+<p>因此，每种地形类型完全没有理由有多于一个的实例。地面上的每一块草地都和其他草地一模一样。我们不把世界存成枚举或 Terrain 对象的网格，而是存成指向 <code>Terrain</code> 对象的<strong>指针</strong>的网格：</p>
+<pre><code class="language-cpp">class World {
+ private:
+  Terrain* tiles_[WIDTH][HEIGHT];   // 存指针，不是对象本身
+  // 其他东西……
+};
+</code></pre>
+<p>使用相同地形的每个瓦片都会指向同一个地形实例。</p>
+<p><img src="patterns/images/flyweight-tiles.png" alt=""></p>
+<p>由于地形实例被多处使用，如果你动态分配它们，生命周期的管理会稍微复杂一些。所以，我们直接把它们存在 <code>World</code> 里面：</p>
+<pre><code class="language-cpp">class World {
+ public:
+  World()
+  : grassTerrain_(1, false, GRASS_TEXTURE),
+    hillTerrain_(3, false, HILL_TEXTURE),
+    riverTerrain_(2, true, RIVER_TEXTURE)
+  {}
+
+ private:
+  Terrain grassTerrain_;
+  Terrain hillTerrain_;
+  Terrain riverTerrain_;
+  // 其他东西……
+};
+</code></pre>
+<p>然后我们可以用它们来铺地面，像这样：</p>
+<pre><code class="language-cpp">void World::generateTerrain() {
+  // 先用草地铺满地面
+  for (int x = 0; x &lt; WIDTH; x++) {
+    for (int y = 0; y &lt; HEIGHT; y++) {
+      // 撒一些山丘
+      if (random(10) == 0) {
+        tiles_[x][y] = &amp;hillTerrain_;
+      } else {
+        tiles_[x][y] = &amp;grassTerrain_;
+      }
+    }
+  }
+
+  // 铺一条河
+  int x = random(WIDTH);
+  for (int y = 0; y &lt; HEIGHT; y++) {
+    tiles_[x][y] = &amp;riverTerrain_;
+  }
+}
+</code></pre>
+<p>现在，我们不再通过 <code>World</code> 上的方法去访问地形属性，而是<strong>直接暴露</strong> <code>Terrain</code> 对象：</p>
+<pre><code class="language-cpp">const Terrain&amp; World::getTile(int x, int y) const {
+  return *tiles_[x][y];
+}
+</code></pre>
+<p>这样一来，<code>World</code> 不再与各种地形细节耦合。如果你想获取瓦片的某个属性，直接从对象上拿：</p>
+<pre><code class="language-cpp">int cost = world.getTile(2, 3).getMovementCost();
+</code></pre>
+<p>我们又回到了与真实对象打交道的愉悦 API，而且几乎没有额外开销——一个指针通常并不比一个枚举大。</p>
+<hr>
+<h2 id="性能怎么样"><a class="header" href="#性能怎么样">性能怎么样？</a></h2>
+<p>我说“几乎“是因为，关注性能的人有权想知道这和用枚举相比表现如何。通过指针引用地形意味着一次间接查找。要获取地形数据（比如移动消耗），你需要先沿着网格中的指针找到地形对象，再从那里找到移动消耗。像这样追逐指针可能导致缓存未命中，从而拖慢速度。</p>
+<p>一如既往，优化的金科玉律是<strong>先做性能分析</strong>。现代计算机硬件太复杂了，性能问题早已不再是纯逻辑推理的游戏。我在本章的测试中，使用享元相比使用枚举<strong>没有任何性能损失</strong>。享元实际上<strong>明显更快</strong>。但这完全取决于内存中其他内容的布局方式。</p>
+<p>我<strong>有把握</strong>的是：不应该一棍子打死享元对象。它们让你享有面向对象风格的好处，却不用承受成千上万个对象的开销。如果你发现自己正在创建一个枚举并且到处对它做 switch，考虑用这个模式替代它。如果你担心性能，至少先做性能分析，再决定是否把代码改回更难维护的写法。</p>
+<hr>
+<h2 id="参见-1"><a class="header" href="#参见-1">参见</a></h2>
+<ul>
+<li>
+<p>在瓦片例子中，我们直接为每种地形类型创建了一个实例并存放在 <code>World</code> 里。这样查找和复用共享实例很方便。但在很多情况下，你可能不想<strong>提前</strong>创建所有的享元。
+如果你无法预测实际需要哪些，最好按需创建。为了享受共享的好处，当你请求一个时，先看看是否已经创建过一个完全相同的。如果是，直接返回已有实例。
+这通常意味着你需要用一个接口来封装构造过程——先寻找已存在的对象。像这样隐藏构造函数是<a href="http://en.wikipedia.org/wiki/Factory_method_pattern">工厂方法模式</a>的一个例子。</p>
+</li>
+<li>
+<p>为了返回之前创建过的享元，你需要追踪已经实例化的对象池。顾名思义，<a href="patterns/object-pool.html">对象池模式</a>可能是个存储它们的好地方。</p>
+</li>
+<li>
+<p>当你在使用<a href="#状态模式-state">状态模式</a>时，经常会遇到那些没有任何特定于“状态所属机器“字段的“状态“对象。状态的身份和方法就足以有用。在这种情况下，你可以应用本模式，在多个状态机中同时复用同一个状态实例，毫无问题。</p>
+</li>
+</ul>
+<hr>
+<h2 id="实践-demo-1"><a class="header" href="#实践-demo-1">实践 Demo</a></h2>
+<blockquote>
+<p><a href="demos/flyweight/index.html">享元模式 - 地形瓦片地图</a></p>
+</blockquote>
+<hr>
+<h2 id="笔记与思考-1"><a class="header" href="#笔记与思考-1">笔记与思考</a></h2>
+<ul>
+<li><strong>核心概念</strong>：把大量相似对象中不变的部分（内在状态）提取出来共享一份，可变部分（外在状态）各自持有。GoF 叫“运用共享技术有效支持大量细粒度对象“。</li>
+<li><strong>两种形态</strong>：
+<ul>
+<li>混合型（树的例子）：既有内在状态（<code>TreeModel</code>）也有外在状态（position、color），拆分边界清晰</li>
+<li>纯共享型（地形瓦片）：对象完全没有外在状态，所有字段都是内在的——此时享元表现为“同一个对象同时存在于多个位置“</li>
+</ul>
+</li>
+<li><strong>跟枚举+switch 的对比</strong>：枚举省内存但把数据散落在代码各处，享元用差不多的内存（指针≈枚举大小）换来良好的封装的 API</li>
+<li><strong>何时用它</strong>：当你发现自己在写一个枚举然后到处 switch 它的时候，考虑用享元替代。性能焦虑先 profile 再改</li>
+<li><strong>相关模式</strong>：享元的按需创建需要工厂方法；已创建实例的缓存可以用对象池；状态模式里的无状态“状态对象“天然适合享元</li>
+<li><strong>额外收获</strong>：地形分布的随机阈值本质是“按权重采样“（战利品表），公式就是累积概率：<code>阈值ₙ = p₁ + p₂ + ... + pₙ</code></li>
+</ul>
+<pre><code>  目标分布： 累加 = 阈值：
+  草地 60% → 0.60
+  山丘 18% → 0.60 + 0.18 = 0.78
+  沙地 10% → 0.78 + 0.10 = 0.88
+  河流 6% → 0.88 + 0.06 = 0.94
+  山峰 6% → 0.94 + 0.06 = 1.00
+</code></pre>
 <div style="break-before: page; page-break-before: always;"></div>
 <h1 id="观察者模式-observer"><a class="header" href="#观察者模式-observer">观察者模式 (Observer)</a></h1>
 <div style="break-before: page; page-break-before: always;"></div>
@@ -569,22 +804,6 @@ if (command) {
         <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
         <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
 
-        <!-- Livereload script (if served using the cli tool) -->
-        <script>
-            const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-            const wsAddress = wsProtocol + "//" + location.host + "/" + "__livereload";
-            const socket = new WebSocket(wsAddress);
-            socket.onmessage = function (event) {
-                if (event.data === "reload") {
-                    socket.close();
-                    location.reload();
-                }
-            };
-
-            window.onbeforeunload = function() {
-                socket.close();
-            }
-        </script>
 
 
         <script>

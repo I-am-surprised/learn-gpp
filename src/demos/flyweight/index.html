@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>享元模式 - 地形瓦片 Demo</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: #1e1e2e;
+        color: #cdd6f4;
+        display: flex;
+        justify-content: center;
+        padding: 30px 20px;
+      }
+      .container {
+        display: flex;
+        gap: 25px;
+        align-items: flex-start;
+      }
+      .left {
+        text-align: center;
+      }
+      h1 {
+        font-size: 18px;
+        margin-bottom: 10px;
+      }
+      canvas {
+        border: 2px solid #45475a;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .info {
+        margin-top: 8px;
+        font-size: 12px;
+        color: #a6adc8;
+      }
+      .right {
+        min-width: 240px;
+        background: #313244;
+        border-radius: 6px;
+        padding: 16px;
+      }
+      .right h2 {
+        font-size: 15px;
+        margin-bottom: 12px;
+      }
+      .stat {
+        display: flex;
+        justify-content: space-between;
+        padding: 5px 0;
+        font-size: 13px;
+        border-bottom: 1px solid #45475a;
+      }
+      .stat:last-child {
+        border-bottom: none;
+      }
+      .stat .label {
+        color: #a6adc8;
+      }
+      .stat .value {
+        font-weight: bold;
+      }
+      .value.grass {
+        color: #a6e3a1;
+      }
+      .value.hill {
+        color: #f9e2af;
+      }
+      .value.river {
+        color: #89b4fa;
+      }
+      .value.sand {
+        color: #f5c2e7;
+      }
+      .value.mountain {
+        color: #f38ba8;
+      }
+      .btn-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 4px 12px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        background: #45475a;
+        color: #cdd6f4;
+      }
+      button:hover {
+        background: #585b70;
+      }
+      button.active {
+        background: #cba6f7;
+        color: #1e1e2e;
+        font-weight: bold;
+      }
+      hr {
+        border: none;
+        border-top: 1px solid #45475a;
+        margin: 14px 0;
+      }
+      .memory-bar {
+        height: 14px;
+        border-radius: 7px;
+        margin-top: 6px;
+        background: #45475a;
+        overflow: hidden;
+      }
+      .memory-bar .used {
+        height: 100%;
+        border-radius: 7px;
+        transition: width 0.3s;
+      }
+      .memory-bar .used.low {
+        background: #a6e3a1;
+      }
+      .memory-bar .used.mid {
+        background: #f9e2af;
+      }
+      .memory-bar .used.high {
+        background: #f38ba8;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="left">
+        <h1>享元模式 — 地形瓦片地图</h1>
+        <canvas id="map" width="600" height="400"></canvas>
+        <div class="info">点击瓦片查看地形属性 | 下方按钮切换实现方式</div>
+        <div class="btn-row">
+          <button id="btnEnum" class="active" onclick="switchToEnum()">枚举 + Switch</button>
+          <button id="btnFlyweight" onclick="switchToFlyweight()">享元模式</button>
+        </div>
+      </div>
+
+      <div class="right">
+        <h2>当前选中瓦片</h2>
+        <div class="stat"><span class="label">坐标</span><span class="value" id="statPos">-</span></div>
+        <div class="stat"><span class="label">地形</span><span class="value" id="statName">-</span></div>
+        <div class="stat"><span class="label">移动消耗</span><span class="value" id="statCost">-</span></div>
+        <div class="stat"><span class="label">水域</span><span class="value" id="statWater">-</span></div>
+
+        <hr />
+        <h2>内存对比</h2>
+        <div class="stat"><span class="label">地形实例总数</span><span class="value" id="statCount">-</span></div>
+        <div class="stat"><span class="label">总瓦片数</span><span class="value">300</span></div>
+        <div class="memory-bar"><div class="used low" id="memBar" style="width: 0%"></div></div>
+        <div style="font-size: 11px; color: #a6adc8; margin-top: 4px" id="memLabel">-</div>
+      </div>
+    </div>
+
+    <script>
+      // =============================================================
+      //                    Canvas 渲染层（不用改）
+      // =============================================================
+      const COLS = 20,
+        ROWS = 15,
+        CELL = 26;
+      const canvas = document.getElementById("map");
+      const ctx = canvas.getContext("2d");
+
+      // 地形外观（渲染用）
+      const TERRAIN_COLORS = {
+        grass: "#a6e3a1",
+        hill: "#f9e2af",
+        river: "#89b4fa",
+        sand: "#f5c2e7",
+        mountain: "#f38ba8",
+      };
+
+      const TERRAIN_NAMES = {
+        grass: "草地",
+        hill: "山丘",
+        river: "河流",
+        sand: "沙地",
+        mountain: "山峰",
+      };
+
+      // 选中的瓦片坐标（-1 表示未选中）
+      let selectedX = -1,
+        selectedY = -1;
+
+      // =============================================================
+      //                 方案 A：枚举 + Switch（已完成，可运行）
+      // =============================================================
+
+      const TerrainEnum = { GRASS: 0, HILL: 1, RIVER: 2, SAND: 3, MOUNTAIN: 4 };
+
+      function getEnumMovementCost(terrain) {
+        switch (terrain) {
+          case TerrainEnum.GRASS:
+            return 1;
+          case TerrainEnum.HILL:
+            return 3;
+          case TerrainEnum.RIVER:
+            return 2;
+          case TerrainEnum.SAND:
+            return 2;
+          case TerrainEnum.MOUNTAIN:
+            return 99;
+          default:
+            return 0;
+        }
+      }
+
+      function getEnumIsWater(terrain) {
+        switch (terrain) {
+          case TerrainEnum.RIVER:
+            return true;
+          default:
+            return false;
+        }
+      }
+
+      function getEnumName(terrain) {
+        switch (terrain) {
+          case TerrainEnum.GRASS:
+            return "草地";
+          case TerrainEnum.HILL:
+            return "山丘";
+          case TerrainEnum.RIVER:
+            return "河流";
+          case TerrainEnum.SAND:
+            return "沙地";
+          case TerrainEnum.MOUNTAIN:
+            return "山峰";
+          default:
+            return "未知";
+        }
+      }
+
+      // 大地图（枚举版）
+      const enumGrid = new Array(COLS * ROWS).fill(TerrainEnum.GRASS);
+      function initEnumGrid() {
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            const r = Math.random();
+            if (r < 0.6) enumGrid[y * COLS + x] = TerrainEnum.GRASS;
+            else if (r < 0.78) enumGrid[y * COLS + x] = TerrainEnum.HILL;
+            else if (r < 0.88) enumGrid[y * COLS + x] = TerrainEnum.SAND;
+            else if (r < 0.94) enumGrid[y * COLS + x] = TerrainEnum.RIVER;
+            else enumGrid[y * COLS + x] = TerrainEnum.MOUNTAIN;
+          }
+        }
+      }
+
+      // =============================================================
+      //                 方案 B：享元模式（你来实现）
+      // =============================================================
+
+      // TODO 1：创建 Terrain 享元类
+      //   它应该有这些属性：name（名称）、movementCost（移动消耗）、isWater（是否水域）、color（渲染颜色）
+      //   每种地形类型只创建 一个 实例
+      //
+      //   参考写法：
+      //   class Terrain {
+      //     constructor(name, cost, isWater, color) { ... }
+      //   }
+
+      // 在这下面写你的 Terrain 类 ↓↓↓
+      class Terrain {
+        constructor(name, cost, isWater, color) {
+          this.name = name;
+          this.movementCost = cost;
+          this.isWater = isWater;
+          this.color = color;
+        }
+      }
+      // ↑↑↑ 上面写你的 Terrain 类
+
+      // TODO 2：创建共享的地形实例
+      //   五种地形各造一个实例，存成常量（类似文章里的 grassTerrain_, hillTerrain_ 等）
+
+      // 在这下面创建你的地形常量 ↓↓↓
+      // （提示：const grassTerrain = new Terrain(...)）
+      const grassTerrain = new Terrain("草地", 1, false, TERRAIN_COLORS.grass);
+      const hillTerrain = new Terrain("山丘", 3, false, TERRAIN_COLORS.hill);
+      const riverTerrain = new Terrain("河流", 2, true, TERRAIN_COLORS.river);
+      const sandTerrain = new Terrain("沙地", 2, false, TERRAIN_COLORS.sand);
+      const mountainTerrain = new Terrain("山峰", 99, false, TERRAIN_COLORS.mountain);
+      // ↑↑↑
+
+      // TODO 3：创建 World（Flyweight 网格）
+      //   网格里存的是 Terrain 实例的 引用（指针），不是枚举值
+      //   grass 格子 → 都指向同一个 grassTerrain
+
+      // 在这下面创建你的网格 ↓↓↓
+      // （提示：flyGrid[y * COLS + x] = grassTerrain）
+      const flyGrid = new Array(COLS * ROWS);
+      // ↑↑↑
+
+      // TODO 4：初始化享元版地图（生成地形分布）
+      //   给你的 flyGrid 填充共享的 Terrain 引用
+
+      // 在这下面写初始化逻辑 ↓↓↓
+      function initFlyGrid() {
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            const r = Math.random();
+            if (r < 0.6) flyGrid[y * COLS + x] = grassTerrain;
+            else if (r < 0.78) flyGrid[y * COLS + x] = hillTerrain;
+            else if (r < 0.88) flyGrid[y * COLS + x] = sandTerrain;
+            else if (r < 0.94) flyGrid[y * COLS + x] = riverTerrain;
+            else flyGrid[y * COLS + x] = mountainTerrain;
+          }
+        }
+      }
+      // ↑↑↑
+
+      // =============================================================
+      //                 当前模式切换
+      // =============================================================
+      let currentMode = "enum"; // "enum" | "flyweight"
+
+      function switchToEnum() {
+        currentMode = "enum";
+        updateButtons();
+        draw();
+      }
+      function switchToFlyweight() {
+        currentMode = "flyweight";
+        updateButtons();
+        draw();
+      }
+
+      function updateButtons() {
+        const btnE = document.getElementById("btnEnum");
+        const btnF = document.getElementById("btnFlyweight");
+        btnE.className = currentMode === "enum" ? "active" : "";
+        btnF.className = currentMode === "flyweight" ? "active" : "";
+      }
+
+      // =============================================================
+      //                 查询当前瓦片属性（你需要接入自己的实现）
+      // =============================================================
+      function getTileName(x, y) {
+        const idx = y * COLS + x;
+        if (currentMode === "enum") {
+          return getEnumName(enumGrid[idx]);
+        } else {
+          // TODO 5：返回享元版的地形名称
+          return flyGrid[idx].name;
+          //   flyGrid[idx] 是一个 Terrain 对象引用，调用它的 .name 或 .getName()
+        }
+      }
+
+      function getMovementCost(x, y) {
+        const idx = y * COLS + x;
+        if (currentMode === "enum") {
+          return getEnumMovementCost(enumGrid[idx]);
+        } else {
+          // TODO 6：返回享元版的地形移动消耗
+          return flyGrid[idx].movementCost;
+        }
+      }
+
+      function isWater(x, y) {
+        const idx = y * COLS + x;
+        if (currentMode === "enum") {
+          return getEnumIsWater(enumGrid[idx]);
+        } else {
+          // TODO 7：返回享元版的是否水域
+          return flyGrid[idx].isWater;
+        }
+      }
+
+      function getInstanceCount() {
+        // TODO 8（可选）：如果你存了享元实例列表，返回实例数量
+        //   枚举版永远是 1（枚举本身不计实例），享元版应该是 5（五种地形各一个）
+        if (currentMode === "enum") return "N/A";
+        return 5;
+      }
+
+      function getMemPercent() {
+        if (currentMode === "enum") return 3; // 枚举 ≈ 按小整数算
+        return 5; // 享元 = 5 个对象 + 300 个引用
+      }
+
+      // =============================================================
+      //                 Canvas 渲染（不用改）
+      // =============================================================
+      function getTileColor(x, y) {
+        const idx = y * COLS + x;
+        if (currentMode === "enum") {
+          return TERRAIN_COLORS[Object.keys(TerrainEnum)[enumGrid[idx]].toLowerCase()] || "#666";
+        } else {
+          // TODO 9（可选）：从享元对象获取颜色（如果你给 Terrain 加了 color 字段）
+          return flyGrid[idx].color;
+        }
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            ctx.fillStyle = getTileColor(x, y);
+            ctx.fillRect(x * CELL, y * CELL, CELL - 1, CELL - 1);
+
+            // 选中高亮
+            if (x === selectedX && y === selectedY) {
+              ctx.strokeStyle = "#f5c2e7";
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x * CELL, y * CELL, CELL - 1, CELL - 1);
+            }
+          }
+        }
+      }
+
+      function updateInfo(x, y) {
+        document.getElementById("statPos").textContent = `(${x}, ${y})`;
+        document.getElementById("statName").textContent = getTileName(x, y);
+        document.getElementById("statCost").textContent = getMovementCost(x, y);
+        document.getElementById("statWater").textContent = isWater(x, y) ? "是" : "否";
+        document.getElementById("statCount").textContent = getInstanceCount();
+        const pct = getMemPercent();
+        const bar = document.getElementById("memBar");
+        bar.style.width = pct + "%";
+        bar.className = "used " + (pct < 10 ? "low" : pct < 30 ? "mid" : "high");
+        document.getElementById("memLabel").textContent =
+          currentMode === "enum" ? "枚举 ≈ 每个瓦片 1 byte" : "享元 = 5 个对象 + 300 个引用（~2-3 KB）";
+      }
+
+      // =============================================================
+      //                 交互事件（不用改）
+      // =============================================================
+      canvas.addEventListener("click", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        selectedX = Math.floor(mx / CELL);
+        selectedY = Math.floor(my / CELL);
+        if (selectedX >= COLS) selectedX = -1;
+        if (selectedY >= ROWS) selectedY = -1;
+        draw();
+        updateInfo(selectedX, selectedY);
+      });
+
+      // =============================================================
+      //                 启动（不用改）
+      // =============================================================
+      initEnumGrid();
+      // TODO 10：如果你实现了享元版，在这里调用初始化函数，比如：initFlyGrid();
+      initFlyGrid();
+      draw();
+    </script>
+  </body>
+</html>
