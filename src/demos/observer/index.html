@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>观察者模式 - 成就系统 Demo</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: #1e1e2e;
+        color: #cdd6f4;
+        display: flex;
+        justify-content: center;
+        padding: 30px 20px;
+      }
+      .container {
+        display: flex;
+        gap: 25px;
+        align-items: flex-start;
+      }
+      .left {
+        text-align: center;
+      }
+      h1 {
+        font-size: 18px;
+        margin-bottom: 8px;
+      }
+      canvas {
+        border: 2px solid #45475a;
+        border-radius: 4px;
+        background: #313244;
+      }
+      .hint {
+        font-size: 11px;
+        color: #a6adc8;
+        margin-top: 6px;
+      }
+      .right {
+        min-width: 260px;
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+      }
+      .panel {
+        background: #313244;
+        border-radius: 6px;
+        padding: 14px;
+      }
+      .panel h2 {
+        font-size: 14px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid #45475a;
+        padding-bottom: 6px;
+      }
+      .stat {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+        padding: 3px 0;
+      }
+      .stat .label {
+        color: #a6adc8;
+      }
+      .stat .value {
+        font-weight: bold;
+      }
+      .achieve {
+        font-size: 12px;
+        padding: 4px 8px;
+        border-radius: 3px;
+        margin: 3px 0;
+      }
+      .achieve.unlocked {
+        background: #a6e3a1;
+        color: #1e1e2e;
+      }
+      .achieve.locked {
+        background: #45475a;
+        color: #6c7086;
+      }
+      .log {
+        font-size: 12px;
+        max-height: 150px;
+        overflow-y: auto;
+      }
+      .log li {
+        padding: 2px 0;
+        border-bottom: 1px solid #45475a;
+        list-style: none;
+      }
+      .log li:last-child {
+        border-bottom: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="left">
+        <h1>观察者模式 — 英雄讨伐 Demo</h1>
+        <canvas id="map" width="400" height="400"></canvas>
+        <div class="hint">方向键移动英雄 | 走到红色敌人上自动击杀</div>
+      </div>
+      <div class="right">
+        <div class="panel">
+          <h2>实时数据</h2>
+          <div class="stat"><span class="label">步数</span><span class="value" id="statSteps">0</span></div>
+          <div class="stat"><span class="label">击杀</span><span class="value" id="statKills">0</span></div>
+        </div>
+        <div class="panel">
+          <h2>成就</h2>
+          <div id="achievements"></div>
+        </div>
+        <div class="panel">
+          <h2>事件日志</h2>
+          <ul class="log" id="log"></ul>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      // =============================================================
+      //                  Canvas 渲染层（不用改）
+      // =============================================================
+      const COLS = 10,
+        ROWS = 10,
+        CELL = 40;
+      const canvas = document.getElementById("map");
+      const ctx = canvas.getContext("2d");
+
+      // =============================================================
+      //                 游戏世界数据（不用改）
+      // =============================================================
+      const hero = { x: 5, y: 5 };
+      const enemies = [
+        { x: 1, y: 2 },
+        { x: 7, y: 1 },
+        { x: 3, y: 6 },
+        { x: 8, y: 7 },
+        { x: 2, y: 8 },
+      ];
+      let steps = 0;
+      let kills = 0;
+
+      // =============================================================
+      //                 观察者模式实现
+      // =============================================================
+
+      // —— Subject：被观察者。维护观察者列表，广播事件 ——
+      class Subject {
+        constructor() {
+          this.observers = []; // 观察者列表（数组）
+        }
+        addObserver(obs) {
+          this.observers.push(obs); // 注册：往列表里加一个
+        }
+        removeObserver(obs) {
+          this.observers = this.observers.filter((o) => o !== obs); // 注销：从列表里移除
+        }
+        notify(event) {
+          for (const obs of this.observers) {
+            // 遍历列表
+            obs.onNotify(event); // 挨个调 onNotify
+          }
+        }
+      }
+      const gameEvents = new Subject();
+
+      // —— AchievementSystem：监听击杀和移动，解锁成就 ——
+      class AchievementSystem {
+        constructor() {
+          this.unlocked = {}; // 记录已解锁的成就
+        }
+        onNotify(event) {
+          if (event.type === "enemy_killed" && event.kills >= 1 && !this.unlocked["初出茅庐"]) {
+            this.unlocked["初出茅庐"] = true;
+            this.render();
+          }
+          if (event.type === "hero_moved" && event.steps >= 15 && !this.unlocked["长途跋涉"]) {
+            this.unlocked["长途跋涉"] = true;
+            this.render();
+          }
+          if (event.type === "enemy_killed" && event.kills >= 5 && !this.unlocked["清道夫"]) {
+            this.unlocked["清道夫"] = true;
+            this.render();
+          }
+        }
+        render() {
+          const all = ["初出茅庐", "长途跋涉", "清道夫"];
+          const el = document.getElementById("achievements");
+          el.innerHTML = all
+            .map((name) => {
+              const cls = this.unlocked[name] ? "unlocked" : "locked";
+              return `<div class="achieve ${cls}">${this.unlocked[name] ? "✅" : "🔒"} ${name}</div>`;
+            })
+            .join("");
+        }
+      }
+      const achievements = new AchievementSystem();
+      achievements.render(); // 初始显示
+
+      // —— StatsDisplay：监听事件，更新右侧数据面板 ——
+      class StatsDisplay {
+        onNotify(event) {
+          document.getElementById("statSteps").textContent = event.steps;
+          document.getElementById("statKills").textContent = event.kills;
+        }
+      }
+      const statsDisplay = new StatsDisplay();
+
+      // —— EventLog：监听事件，追加到日志列表 ——
+      class EventLog {
+        onNotify(event) {
+          const ul = document.getElementById("log");
+          const li = document.createElement("li");
+          if (event.type === "enemy_killed") {
+            li.textContent = `⚔️ 击杀敌人！坐标 (${event.x},${event.y})，总计 ${event.kills} 杀`;
+          } else {
+            li.textContent = `👣 英雄移动到 (${event.x},${event.y})，步数 ${event.steps}`;
+          }
+          ul.prepend(li); // 最新事件在最上面
+        }
+      }
+      const eventLog = new EventLog();
+
+      // —— 注册：把三个观察者加到 gameEvents 上 ——
+      gameEvents.addObserver(achievements);
+      gameEvents.addObserver(statsDisplay);
+      gameEvents.addObserver(eventLog);
+
+      // =============================================================
+      //                 游戏逻辑（不用改，但你需要看懂）
+      // =============================================================
+      // 这些函数会调用 gameEvents.notify()，而你实现的 Subject
+      // 会把事件分发给所有注册的观察者
+
+      function moveHero(dx, dy) {
+        const nx = hero.x + dx;
+        const ny = hero.y + dy;
+        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) return;
+
+        hero.x = nx;
+        hero.y = ny;
+        steps++;
+
+        // 检查是否踩到敌人
+        const hitIndex = enemies.findIndex((e) => e.x === nx && e.y === ny);
+        if (hitIndex !== -1) {
+          enemies.splice(hitIndex, 1);
+          kills++;
+          // 通知：击杀事件
+          gameEvents.notify({ type: "enemy_killed", x: nx, y: ny, kills, steps });
+        }
+
+        // 通知：移动事件
+        gameEvents.notify({ type: "hero_moved", x: nx, y: ny, steps, kills });
+      }
+
+      // =============================================================
+      //                 Canvas 渲染（不用改）
+      // =============================================================
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // 网格
+        ctx.strokeStyle = "#45475a";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= COLS; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * CELL, 0);
+          ctx.lineTo(i * CELL, canvas.height);
+          ctx.stroke();
+        }
+        for (let i = 0; i <= ROWS; i++) {
+          ctx.beginPath();
+          ctx.moveTo(0, i * CELL);
+          ctx.lineTo(canvas.width, i * CELL);
+          ctx.stroke();
+        }
+
+        // 敌人
+        for (const e of enemies) {
+          ctx.beginPath();
+          ctx.arc(e.x * CELL + CELL / 2, e.y * CELL + CELL / 2, CELL / 3, 0, Math.PI * 2);
+          ctx.fillStyle = "#f38ba8";
+          ctx.fill();
+        }
+
+        // 英雄
+        ctx.beginPath();
+        ctx.arc(hero.x * CELL + CELL / 2, hero.y * CELL + CELL / 2, CELL / 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#89b4fa";
+        ctx.fill();
+        ctx.strokeStyle = "#cdd6f4";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // =============================================================
+      //                 键盘（不用改）
+      // =============================================================
+      document.addEventListener("keydown", (e) => {
+        const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+        const d = dirs[e.key];
+        if (d) {
+          e.preventDefault();
+          moveHero(d[0], d[1]);
+          draw();
+        }
+      });
+
+      draw();
+    </script>
+  </body>
+</html>

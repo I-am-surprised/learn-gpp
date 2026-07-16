@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>原型模式 - 怪物数据委托 Demo</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        background: #1e1e2e;
+        color: #cdd6f4;
+        display: flex;
+        justify-content: center;
+        padding: 40px 20px;
+      }
+      .panel {
+        background: #313244;
+        border-radius: 6px;
+        padding: 18px;
+        min-width: 320px;
+      }
+      .panel h2 {
+        font-size: 14px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid #45475a;
+        padding-bottom: 6px;
+      }
+      select {
+        width: 100%;
+        padding: 8px;
+        background: #45475a;
+        color: #cdd6f4;
+        border: 1px solid #585b70;
+        border-radius: 4px;
+        font-size: 14px;
+        margin-bottom: 12px;
+      }
+      .method-toggle {
+        display: flex;
+        gap: 0;
+        margin-bottom: 16px;
+        border-radius: 4px;
+        overflow: hidden;
+      }
+      .method-toggle input {
+        display: none;
+      }
+      .method-toggle label {
+        flex: 1;
+        text-align: center;
+        padding: 6px 0;
+        font-size: 12px;
+        cursor: pointer;
+        background: #313244;
+        border: 1px solid #45475a;
+        color: #6c7086;
+        transition: all 0.15s;
+      }
+      .method-toggle input:checked + label {
+        background: #45475a;
+        color: #cdd6f4;
+        border-color: #585b70;
+      }
+      .verify-badge {
+        display: inline-block;
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 3px;
+        margin-left: 8px;
+      }
+      .verify-badge.pass {
+        background: #a6e3a1;
+        color: #1e1e2e;
+      }
+      .verify-badge.fail {
+        background: #f38ba8;
+        color: #1e1e2e;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 6px 10px;
+        text-align: left;
+        border-bottom: 1px solid #45475a;
+      }
+      th {
+        color: #a6adc8;
+        font-weight: normal;
+        background: #1e1e2e;
+      }
+      .own {
+        color: #a6e3a1;
+      }
+      .inher {
+        color: #89b4fa;
+      }
+      .over {
+        color: #fab387;
+      }
+      .chain {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #7f849c;
+      }
+      .chain span {
+        color: #89b4fa;
+        font-weight: bold;
+      }
+      .legend {
+        margin-top: 12px;
+        font-size: 11px;
+        display: flex;
+        gap: 14px;
+        color: #6c7086;
+      }
+      .legend .dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="panel">
+      <h2>选择怪物</h2>
+      <select id="monsterSelect">
+        <option value="">-- 选择一个怪物 --</option>
+      </select>
+
+      <div class="method-toggle">
+        <input type="radio" name="method" value="recursive" id="methodRec" checked />
+        <label for="methodRec">递归版</label>
+        <input type="radio" name="method" value="iterative" id="methodIter" />
+        <label for="methodIter">循环版</label>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>属性</th>
+            <th>值</th>
+            <th>来源</th>
+          </tr>
+        </thead>
+        <tbody id="propTable">
+          <tr>
+            <td colspan="3" style="color: #6c7086">请选择一个怪物查看属性</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="chain" id="chain">
+        <span id="verifyBadge"></span>
+      </div>
+      <div class="legend">
+        <span><span class="dot" style="background: #a6e3a1"></span>自身</span>
+        <span><span class="dot" style="background: #89b4fa"></span>继承自原型</span>
+        <span><span class="dot" style="background: #fab387"></span>覆盖原型</span>
+      </div>
+    </div>
+
+    <script>
+      // =================================================================
+      //  原始数据 —— 模拟从 JSON 文件加载的结果
+      //  如果定义了 "prototype" 字段，表示委托到另一个怪物
+      // =================================================================
+      const MONSTERS = {
+        "goblin grunt": {
+          minHealth: 20,
+          maxHealth: 30,
+          resists: ["cold", "poison"],
+          weaknesses: ["fire", "light"],
+        },
+        "goblin wizard": {
+          prototype: "goblin grunt",
+          spells: ["fire ball", "lightning bolt"],
+          maxHealth: 25, // 覆盖了原型的 30
+        },
+        "goblin archer": {
+          prototype: "goblin grunt",
+          attacks: ["short bow"],
+        },
+        "goblin shaman": {
+          prototype: "goblin wizard",
+          spells: ["fire ball", "lightning bolt", "curse"], // 覆盖 wiz 的法术
+        },
+      };
+
+      // =================================================================
+      //  核心函数（递归版）
+      // =================================================================
+
+      /**
+       * 沿 prototype 链解析怪物属性（递归实现）。
+       * 从 MONSTERS 按名称取出原始数据，递归合并原型链上所有属性，
+       * 自身属性覆盖原型同名属性。
+       *
+       * @param {string} name  怪物名称
+       * @returns {{ props: object, chain: string[] }}
+       *   props — 合并后的全部属性；chain — 原型链名称列表（自身在前）
+       */
+      const parsePrototype = (name) => {
+        const { prototype, ...own } = MONSTERS[name];
+        if (!prototype) return { props: own, chain: [name] };
+
+        const parent = parsePrototype(prototype);
+        return {
+          props: { ...parent.props, ...own },
+          chain: [name, ...parent.chain],
+        };
+      };
+
+      /**
+       * 沿 prototype 链解析怪物属性（循环实现，避免递归栈溢出）。
+       * 逻辑等价于 parsePrototype：先沿链收集各层自身属性，
+       * 再从远到近逐层 Object.assign 合并。
+       *
+       * @param {string} name  怪物名称
+       * @returns {{ props: object, chain: string[] }}
+       */
+      const parsePrototypeIter = (name) => {
+        const layers = [];
+        let cur = name;
+
+        while (cur) {
+          const { prototype, ...own } = MONSTERS[cur];
+          layers.push({ name: cur, own });
+          cur = prototype;
+        }
+
+        // 从最远祖先开始，逐层被后代覆盖
+        const props = {};
+        for (let i = layers.length - 1; i >= 0; i--) {
+          Object.assign(props, layers[i].own);
+        }
+
+        return {
+          props,
+          chain: layers.map((l) => l.name),
+        };
+      };
+
+      // =================================================================
+      //  UI 工具函数
+      // =================================================================
+
+      /**
+       * 获取怪物自身属性（不沿原型链解析）。
+       * @param {string} name
+       * @returns {object}
+       */
+      const getOwn = (name) => {
+        const { prototype, ...own } = MONSTERS[name];
+        return own;
+      };
+
+      /**
+       * 浅比较两个解析结果是否一致。
+       * @param {{ props: object, chain: string[] }} a
+       * @param {{ props: object, chain: string[] }} b
+       * @returns {boolean}
+       */
+      const isEqual = (a, b) => {
+        return (
+          JSON.stringify(a.props) === JSON.stringify(b.props) && JSON.stringify(a.chain) === JSON.stringify(b.chain)
+        );
+      };
+
+      // =================================================================
+      //  UI 初始化
+      // =================================================================
+
+      const select = document.getElementById("monsterSelect");
+      const methodRadios = document.querySelectorAll('input[name="method"]');
+
+      for (const name of Object.keys(MONSTERS)) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+      }
+
+      /** 渲染怪物属性到页面 */
+      const render = (name) => {
+        if (!name) return;
+
+        // 选择使用哪个版本的解析函数
+        const method = [...methodRadios].find((r) => r.checked).value;
+        const parseFn = method === "iterative" ? parsePrototypeIter : parsePrototype;
+
+        const result = parseFn(name);
+        const { props, chain } = result;
+        const own = getOwn(name);
+
+        // 校验：递归版和循环版结果是否一致
+        const other = method === "iterative" ? parsePrototype(name) : parsePrototypeIter(name);
+        const match = isEqual(result, other);
+
+        // 属性表
+        const table = document.getElementById("propTable");
+        table.innerHTML = [...new Set(Object.keys(props))]
+          .sort()
+          .map((key) => {
+            const val = JSON.stringify(props[key]);
+            const isOwn = Object.hasOwn(own, key);
+
+            let cls, label;
+            if (isOwn) {
+              const overload = chain.slice(1).some((c) => Object.hasOwn(getOwn(c), key));
+              cls = overload ? "over" : "own";
+              label = overload ? name + "（覆盖）" : name;
+            } else {
+              cls = "inher";
+              label = chain.slice(1).find((c) => Object.hasOwn(getOwn(c), key)) ?? "?";
+            }
+            return `<tr><td>${key}</td><td class="${cls}">${val}</td><td class="${cls}">${label}</td></tr>`;
+          })
+          .join("");
+
+        // 原型链 + 校验标记
+        const badge = match
+          ? `<span class="verify-badge pass">递归/循环一致</span>`
+          : `<span class="verify-badge fail">不一致!</span>`;
+        document.getElementById("chain").innerHTML =
+          "原型链: " + chain.map((c, i) => (i ? ` → <span>${c}</span>` : `<span>${c}</span>`)).join("");
+
+        document.getElementById("verifyBadge").innerHTML = badge;
+      };
+
+      select.addEventListener("change", () => render(select.value));
+      for (const radio of methodRadios) {
+        radio.addEventListener("change", () => render(select.value));
+      }
+    </script>
+  </body>
+</html>
