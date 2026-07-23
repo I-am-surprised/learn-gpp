@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "latte";
             const default_dark_theme = "mocha";
-            window.path_to_searchindex_js = "../searchindex-5b64f9ae.js";
+            window.path_to_searchindex_js = "../searchindex-5701e1d4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f0bf1ff2.js"></script>
@@ -176,6 +176,232 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="单例模式-singleton"><a class="header" href="#单例模式-singleton">单例模式 (Singleton)</a></h1>
+<blockquote>
+<p><strong>保证一个类只有一个实例，并且提供了访问该实例的全局访问点。</strong></p>
+<p>— GoF 定义</p>
+</blockquote>
+<h2 id="动机"><a class="header" href="#动机">动机</a></h2>
+<p>这个章节不同寻常。其他章节展示如何使用某个设计模式。这个章节展示如何<strong>避免</strong>使用某个设计模式。</p>
+<p>尽管它的意图是好的，GoF 描述的单例模式通常弊大于利。他们强调应该谨慎使用这个模式，但在游戏业界的口口相传中，这一提示经常被无视了。</p>
+<p>像其他模式一样，在不合适的地方使用单例模式就好像用夹板处理子弹伤口。由于它被滥用得太严重了，这章的大部分都在讲如何<strong>回避</strong>单例模式。但首先，让我们看看模式本身。</p>
+<blockquote>
+<p><strong>译注</strong>：当业界从 C 语言迁移到面向对象的语言，他们遇到的首个问题是“如何访问实例？“他们知道有要调用的方法，但是找不到实例提供这个方法。单例（换言之，全局化）是一条简单的解决方案。</p>
+</blockquote>
+<hr>
+<h2 id="单例模式"><a class="header" href="#单例模式">单例模式</a></h2>
+<p>GoF 这样描述单例模式：</p>
+<blockquote>
+<p>保证一个类只有一个实例，并且提供了访问该实例的全局访问点。</p>
+</blockquote>
+<p>我们从“并且“那里将句子分为两部分，分别进行考虑。</p>
+<h3 id="保证一个类只有一个实例"><a class="header" href="#保证一个类只有一个实例">保证一个类只有一个实例</a></h3>
+<p>有时候，如果类存在多个实例就不能正确运行。通常发生在类与保存全局状态的外部系统互动时。</p>
+<p>考虑封装文件系统的 API 类。因为文件操作需要一段时间完成，所以类使用异步操作。这就意味着可以同时运行多个操作，必须让它们相互协调。如果一个操作创建文件，另一个操作删除同一文件，封装器类需要同时考虑，保证它们没有相互妨碍。</p>
+<p>为了实现这点，对封装器类的调用必须访问之前的每个操作。如果用户可以自由地创建类的实例，这个实例就无法知道另一实例之前的操作。而单例模式提供的构建类的方式，在编译时保证类只有单一实例。</p>
+<h3 id="提供了访问该实例的全局访问点"><a class="header" href="#提供了访问该实例的全局访问点">提供了访问该实例的全局访问点</a></h3>
+<p>游戏中的不同系统都会使用文件系统封装类：日志、内容加载、游戏状态保存，等等。如果这些系统不能创建文件系统封装类的实例，它们如何访问该实例呢？</p>
+<p>单例为这点也提供了解决方案。除了创建单一实例以外，它也提供了一种获得它的全局方法。使用这种范式，无论何处何人都可以访问实例。综合起来，经典的实现方案如下：</p>
+<pre><code class="language-cpp">class FileSystem
+{
+public:
+  static FileSystem&amp; instance()
+  {
+    // 惰性初始化
+    if (instance_ == NULL) instance_ = new FileSystem();
+    return *instance_;
+  }
+
+private:
+  FileSystem() {}
+
+  static FileSystem* instance_;
+};
+</code></pre>
+<p>静态的 <code>instance_</code> 成员保存了一个类的实例，私有的构造器保证了它是<strong>唯一</strong>的。公开的静态方法 <code>instance()</code> 让任何地方的代码都能访问实例。在首次被请求时，它同样负责惰性实例化该单例。</p>
+<p>现代的实现方案：</p>
+<pre><code class="language-cpp">class FileSystem
+{
+public:
+  static FileSystem&amp; instance()
+  {
+    static FileSystem *instance = new FileSystem();
+    return *instance;
+  }
+
+private:
+  FileSystem() {}
+};
+</code></pre>
+<p>C++11 标准保证了本地静态变量只会初始化一次（即使多线程），因此这段代码是线程安全的，而前一个例子不是。</p>
+<blockquote>
+<p><strong>译注</strong>：当然，单例类本身的线程安全是个不同的问题！这里只保证了它的<strong>初始化</strong>没问题。</p>
+</blockquote>
+<hr>
+<h2 id="为什么我们使用它"><a class="header" href="#为什么我们使用它">为什么我们使用它</a></h2>
+<p>看起来已有成效。文件系统封装类在任何需要的地方都可用，而无需笨重地到处传递。类本身巧妙地保证了我们不会实例化多个实例而搞砸。它还具有很多其他的优良性质：</p>
+<ul>
+<li>
+<p><strong>如果没人用，就不必创建实例。</strong> 节省内存和 CPU 时间总是好事。由于单例只在第一次被请求时实例化，如果游戏永远不请求，那么它不会被实例化。</p>
+</li>
+<li>
+<p><strong>它在运行时实例化。</strong> 通常的替代方案是使用含有静态成员变量的类。我喜欢简单的解决方案，因此我尽可能使用静态类而不是单例，但是静态成员有个限制：自动初始化。编译器会在调用 main() 之前初始化静态变量。这意味着它们无法使用只有在程序运行起来之后才能获得的信息（例如从文件中加载的配置）。这也意味着它们的相互依赖是不可靠的——编译器可不保证以什么样的顺序初始化静态变量。惰性初始化解决了以上两个问题。</p>
+</li>
+<li>
+<p><strong>可继承单例。</strong> 这是个很有用但通常被忽视的能力。假设我们需要跨平台的文件系统封装类：</p>
+</li>
+</ul>
+<pre><code class="language-cpp">class FileSystem
+{
+public:
+  virtual ~FileSystem() {}
+  virtual char* readFile(char* path) = 0;
+  virtual void  writeFile(char* path, char* contents) = 0;
+};
+
+class PS3FileSystem : public FileSystem { /* ... */ };
+class WiiFileSystem : public FileSystem { /* ... */ };
+
+// 单例：通过编译器宏选择平台实现
+FileSystem&amp; FileSystem::instance()
+{
+  #if PLATFORM == PLAYSTATION3
+    static FileSystem *instance = new PS3FileSystem();
+  #elif PLATFORM == WII
+    static FileSystem *instance = new WiiFileSystem();
+  #endif
+  return *instance;
+}
+</code></pre>
+<p>通过一个简单的编译器转换，我们把文件系统包装类绑定到合适的具体类型上。整个代码库都可以使用 <code>FileSystem::instance()</code> 访问到文件系统，而无需和任何平台相关的代码耦合。</p>
+<hr>
+<h2 id="为什么我们后悔使用它"><a class="header" href="#为什么我们后悔使用它">为什么我们后悔使用它</a></h2>
+<p>短期来看，单例模式是相对良性的。就像其他设计决策一样，我们需要从长期考虑。这里是一旦我们将一些不必要的单例写进代码，会给自己带来的麻烦：</p>
+<h3 id="它是一个全局变量"><a class="header" href="#它是一个全局变量">它是一个全局变量</a></h3>
+<p>当游戏还是由几个家伙在车库中完成时，榨干硬件性能比象牙塔里的软件工程原则更重要。但随着游戏变得越来越大，越来越复杂，架构和管理开始变成瓶颈——阻碍我们发布游戏的，除了硬件限制，还有<strong>生产力</strong>限制。</p>
+<p>我们学到了全局变量有害的诸多原因：</p>
+<ul>
+<li>
+<p><strong>理解代码更加困难。</strong> 假设我们在查找别人所写函数中的漏洞。如果函数没有碰到任何全局状态，脑子只需围着函数转。现在考虑函数中间是对 <code>SomeClass::getSomeGlobalData()</code> 的调用。为了查明发生了什么，得追踪整个代码库来看看什么修改了全局变量。</p>
+</li>
+<li>
+<p><strong>促进了耦合的发生。</strong> 新加入团队的程序员也许不熟悉你们精心设计的松散耦合架构。但 <code>AudioPlayer</code> 是全局可见的，一个 <code>#include</code> 就能打乱整个架构。如果不用全局实例实现音频播放器，这种阻碍给他发送了一个明确的信号：这两个模块不该访问。<strong>通过控制对实例的访问，你控制了耦合。</strong></p>
+</li>
+<li>
+<p><strong>对并行不友好。</strong> 现代代码至少应考虑在多线程环境下工作。当我们将某些东西转为全局变量时，我们创建了一块每个线程都能看到并访问的内存，却不知道其他线程是否正在使用那块内存。这带来了死锁、竞争状态，以及其他很难解决的线程同步问题。</p>
+</li>
+</ul>
+<p>因为单例<strong>确实是</strong>全局状态——它只是被封装在一个类中。</p>
+<h3 id="它能在你只有一个问题的时候解决两个"><a class="header" href="#它能在你只有一个问题的时候解决两个">它能在你只有一个问题的时候解决两个</a></h3>
+<p>GoF 描述中的“并且“这个词有点奇怪。这个模式解决了一个问题还是两个？保证实例是唯一存在的是很有用的，但是谁告诉我们要让<strong>每个人</strong>都能访问到它？同样，全局访问很方便，但是必须禁止存在多个实例吗？</p>
+<p><strong>便利的访问</strong>，几乎是使用单例模式的全部原因。想想日志类。大部分模块都能从记录诊断日志中获益。但是，如果将 <code>Log</code> 类的实例传给每个需要这个方法的函数，那就模糊了代码的意图。</p>
+<p>明显的解决方案是让 <code>Log</code> 类成为单例。每个函数都能从类那里获得一个实例。但当我们这样做时，我们无意地制造了一个奇怪的小约束——突然之间，我们不再能创建多个日志记录者了。</p>
+<p>起初，这不是一个问题。然后，每个团队的成员都使用日志记录各自的诊断信息，大量的日志倾泻在文件里。我们想将日志分散到多个文件中来解决这点。但是我们做不到——<code>Log</code> 类不再允许我们创建多个实例，而且每一行调用 <code>Log::instance().write(...)</code> 的地方都需要修改。</p>
+<h3 id="惰性初始化从你那里剥夺了控制权"><a class="header" href="#惰性初始化从你那里剥夺了控制权">惰性初始化从你那里剥夺了控制权</a></h3>
+<p>在拥有虚拟内存和软性性能需求的 PC 里，惰性初始化是一个小技巧。游戏则是另一种状况。初始化系统需要消耗时间：分配内存，加载资源，等等。如果初始化音频系统消耗了几百个毫秒，我们需要控制它何时发生。如果在第一次声音播放时惰性初始化它自己，这可能发生在游戏的高潮部分，导致可见的掉帧和断续的游戏体验。</p>
+<p>同样，游戏通常需要严格管理在堆上分配的内存来避免碎片。</p>
+<p>因此，大多数游戏不使用惰性初始化，而是使用静态实例：</p>
+<pre><code class="language-cpp">class FileSystem
+{
+public:
+  static FileSystem&amp; instance() { return instance_; }
+private:
+  FileSystem() {}
+  static FileSystem instance_;
+};
+</code></pre>
+<p>这解决了惰性初始化问题，但也失去了单例相对于裸全局变量的一些优势，例如多态、运行时构造与显式释放。这里实际上是一个简单的静态类。如果你需要的是静态类，为什么不直接使用静态函数呢？调用 <code>Foo::bar()</code> 比 <code>Foo::instance().bar()</code> 更简单，也更明确地表明你在处理静态内存。</p>
+<hr>
+<h2 id="那该如何是好"><a class="header" href="#那该如何是好">那该如何是好</a></h2>
+<p>如果我现在达到了目标，你在下次遇到问题使用单例模式之前就会三思而后行。但是你还是有问题需要解决。你<strong>应该</strong>使用什么工具呢？</p>
+<h3 id="看看你是不是真正地需要类"><a class="header" href="#看看你是不是真正地需要类">看看你是不是真正地需要类</a></h3>
+<p>我在游戏中看到的很多单例类都是“管理器“——那些类存在的意义就是照顾其他对象。MonsterManager、ParticleManager、SoundManager、ManagerManager……</p>
+<p>看看这个设计：</p>
+<pre><code class="language-cpp">class Bullet {
+  int getX() const; int getY() const;
+  void setX(int x); void setY(int y);
+};
+class BulletManager {
+  Bullet* create(int x, int y);
+  bool isOnScreen(Bullet&amp; bullet);
+  void move(Bullet&amp; bullet);
+};
+</code></pre>
+<p>答案：你根本不需要 <code>BulletManager</code>。把行为放回对象自身：</p>
+<pre><code class="language-cpp">class Bullet {
+public:
+  Bullet(int x, int y) : x_(x), y_(y) {}
+  bool isOnScreen() { /* ... */ }
+  void move() { x_ += 5; }
+};
+</code></pre>
+<p>糟糕设计的单例通常会“帮助“另一个类增加代码。如果可以，把所有的行为都移到单例帮助的类中。毕竟，OOP 就是让对象管理好自己。</p>
+<h3 id="将类限制为单一的实例而不提供全局访问"><a class="header" href="#将类限制为单一的实例而不提供全局访问">将类限制为单一的实例（而不提供全局访问）</a></h3>
+<p>这是单例模式解决的一半问题。我们希望有种方式能保证只有一个实例而<strong>无需</strong>提供全局访问点：</p>
+<pre><code class="language-cpp">class FileSystem
+{
+public:
+  FileSystem() {
+    assert(!instantiated_);
+    instantiated_ = true;
+  }
+  ~FileSystem() { instantiated_ = false; }
+private:
+  static bool instantiated_;
+};
+</code></pre>
+<p>这个类允许任何人构建它，但在运行时检查并阻止多重实例化。它的缺点：检查只在<strong>运行时</strong>进行，不像单例模式在编译时保证。</p>
+<h3 id="提供方便的访问而不限制实例数量"><a class="header" href="#提供方便的访问而不限制实例数量">提供方便的访问（而不限制实例数量）</a></h3>
+<p>便利的访问才是我们伸手拿单例的主要原因。但便利的代价是耦合。以下是几种替代方案：</p>
+<p><strong>1. 传递参数。</strong> 最简单的方案，通常也是最好的——把需要的对象作为参数传给函数。渲染函数通常接受一个 <code>context</code> 参数来获取图形设备。</p>
+<p><strong>2. 从基类获取。</strong> 如果架构有浅而宽的继承层级（<code>GameObject</code> → 各种实体），可以把共享对象挂在基类上，通过 <code>protected</code> 方法提供给子类：</p>
+<pre><code class="language-cpp">class GameObject {
+protected:
+  Log&amp; getLog() { return log_; }
+private:
+  static Log&amp; log_;
+};
+class Enemy : public GameObject {
+  void doSomething() { getLog().write("I can log!"); }
+};
+</code></pre>
+<p>这就是<strong>子类沙箱</strong>模式的思路。</p>
+<p><strong>3. 从已经全局的对象获取。</strong> 大多数代码库仍有少量全局对象（如单一的 <code>Game</code> 或 <code>World</code> 对象）。我们可以让其他系统“搭车“在它上面，而不是各自成为单例：</p>
+<pre><code class="language-cpp">class Game {
+public:
+  static Game&amp; instance() { return instance_; }
+  Log&amp;         getLog()         { return *log_; }
+  FileSystem&amp;  getFileSystem()  { return *fileSystem_; }
+  AudioPlayer&amp; getAudioPlayer() { return *audioPlayer_; }
+};
+</code></pre>
+<p>这样只有 <code>Game</code> 是全局的，其他系统通过它访问。但如果一个类只需要播放声音，它仍需知道 <code>Game</code> 的存在。</p>
+<p><strong>4. 从服务定位器获取。</strong> 定义一个类，它唯一的目的就是提供全局访问点。这就是<strong>服务定位器</strong>模式。</p>
+<hr>
+<h2 id="单例模式还剩下什么"><a class="header" href="#单例模式还剩下什么">单例模式还剩下什么</a></h2>
+<p>问题仍然存在：哪里才<strong>应该</strong>使用真正的单例模式？老实说，<strong>我在游戏中从未使用过完整的 GoF 实现</strong>。为了保证只有一个实例，我通常直接使用静态类。如果那不行，我会在运行时用静态 flag 检查只有一个实例被构造。</p>
+<p>本书中还有其他相关章节：</p>
+<ul>
+<li><a href="subclass_sandbox.html">子类沙箱模式</a> 让实例访问共享状态而不暴露为全局</li>
+<li><a href="service_locator.html">服务定位器</a> <strong>确实</strong>让对象全局可用，但在配置方式上给了你更多灵活性</li>
+</ul>
+<hr>
+<h2 id="实践-demo"><a class="header" href="#实践-demo">实践 Demo</a></h2>
+<blockquote>
+<p>待补充</p>
+</blockquote>
+<hr>
+<h2 id="笔记与思考"><a class="header" href="#笔记与思考">笔记与思考</a></h2>
+<p>单例解决了两个问题，分别是：</p>
+<ul>
+<li>确保只有一个实例</li>
+<li>提供一个全局访问点
+但是往往只需要解决一个问题，例如确保只有一个实例。
+强行使用单例会带来更多的问题，例如：</li>
+<li>耦合度增加</li>
+<li>难以测试</li>
+<li>难以扩展
+在游戏开发中，通常会使用静态类而不是单例，因为静态类在编译时就确定了只有一个实例，而单例在运行时才确定。</li>
+</ul>
 
                     </main>
 

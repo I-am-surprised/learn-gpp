@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "latte";
             const default_dark_theme = "mocha";
-            window.path_to_searchindex_js = "../searchindex-5b64f9ae.js";
+            window.path_to_searchindex_js = "../searchindex-5701e1d4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f0bf1ff2.js"></script>
@@ -500,6 +500,41 @@ class SpawnerFor : public Spawner {
 </blockquote>
 <hr>
 <h2 id="笔记与思考"><a class="header" href="#笔记与思考">笔记与思考</a></h2>
+<h3 id="1-语言范式类语言-vs-原型语言"><a class="header" href="#1-语言范式类语言-vs-原型语言">1. 语言范式：类语言 vs 原型语言</a></h3>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>语言</th><th>底层模型</th></tr>
+</thead>
+<tbody>
+<tr><td>Java</td><td>纯类语言，一切必须在类中</td></tr>
+<tr><td>C++</td><td>类语言，支持多范式</td></tr>
+<tr><td>Python</td><td>类语言，<code>type</code> / <code>__mro__</code> 体系，但类本身是一等公民</td></tr>
+<tr><td>JavaScript</td><td>原型语言（Self 后代），ES6 <code>class</code> 是语法糖</td></tr>
+<tr><td>GDScript</td><td>类语言（Godot 4 <code>class_name</code>）</td></tr>
+</tbody>
+</table>
+</div>
+<p>JS 虽底层是原型链，但实践中已经“类化“——社区惯用法（<code>new</code> + <code>prototype.method</code>）、ES6 <code>class</code> 语法、以及最关键的：<strong>JS 没有 <code>clone</code> 操作</strong>，而克隆是原型范式的核心。Brendan Eich 从 Self 借了机制，但生态把它推向了“看起来像类语言“的方向。</p>
+<h3 id="2-原型模式真正的用武之地"><a class="header" href="#2-原型模式真正的用武之地">2. 原型模式真正的用武之地</a></h3>
+<p>GoF 原型模式（<code>clone()</code> + 生成器基类）在现代游戏开发中已经边缘化。原因：</p>
+<ul>
+<li>每种怪物独立类的做法已被组件模式和类型对象模式取代</li>
+<li>自己写 <code>clone()</code> 涉及深/浅拷贝的语义坑</li>
+<li>模板、生成函数、一等公民类型（Python/JS 可直接传类）都能更简洁地解决同一问题</li>
+</ul>
+<p>真正有价值的是<strong>数据建模中的委托</strong>——游戏中大量实体定义存在重复（10 种哥布林共享血量、抗性），JSON 不支持继承，用 <code>"prototype"</code> 字符串做引用是最轻量的复用方案。</p>
+<p>核心原则：<strong>不需要造干净抽象的“基类“——直接选一个最普通的实体当原型即可。</strong> 这比类层级更自然，因为游戏中传奇武器本来就是“普通长剑 + 点东西“。</p>
+<h3 id="3-demo-关键领悟"><a class="header" href="#3-demo-关键领悟">3. Demo 关键领悟</a></h3>
+<p>Demo 做了这样一个过程：</p>
+<ol>
+<li>MONSTERS 对象模拟从 JSON 加载的原始数据——纯数据，没有原型链</li>
+<li><code>parsePrototype(name)</code> 按需解析，解构出 <code>prototype</code> 字段 + 自身属性，递归合并原型链</li>
+<li>用 <code>parsePrototypeIter</code>（循环版）做等价比对，验证正确性</li>
+</ol>
+<p>过程中经历了一个重要的弯路：想用 <code>Object.create</code> 预构建 JS 原生原型链来“更优雅地“解决，但这是<strong>错误方向</strong>——JSON 本身就是纯数据，<code>"prototype": "goblin grunt"</code> 只是字符串，不是对象引用。手写那 6 行递归就是最简洁的解法。宁愿保持数据干净、解析函数简单，不要为“用上语言特性“而增加预处理层。</p>
+<h3 id="4-递归-vs-循环"><a class="header" href="#4-递归-vs-循环">4. 递归 vs 循环</a></h3>
+<p>递归版（<code>parsePrototype</code>）代码最直观，对于原型链深度 2-3 层的场景完全安全。循环版（<code>parsePrototypeIter</code>）用 <code>while</code> 沿链收集各层，再从远到近 <code>Object.assign</code> 合并，避免递归栈溢出风险，逻辑等价。生产环境中数据嵌套不可控时，循环版更稳妥。</p>
 
                     </main>
 
