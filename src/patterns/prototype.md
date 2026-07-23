@@ -32,7 +32,7 @@ class Sorcerer : public Monster {};
 
 ![](images/prototype-hierarchies.png)
 
-> **译注**：我挖了一本落满灰尘的 UML 书来画这张图。空心三角箭头表示"继承自"。
+> **译注**：我挖了一本落满灰尘的 UML 书来画这张图。空心三角箭头 ![](images/arrow-inherits.png) 表示"继承自"。
 
 实现起来是这样：
 

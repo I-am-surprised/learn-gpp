@@ -36,7 +36,7 @@
             const path_to_root = "../";
             const default_light_theme = "latte";
             const default_dark_theme = "mocha";
-            window.path_to_searchindex_js = "../searchindex-5701e1d4.js";
+            window.path_to_searchindex_js = "../searchindex-ebdc4df6.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-f0bf1ff2.js"></script>
@@ -200,7 +200,7 @@ class Sorcerer : public Monster {};
 <p>生成器构造特定类型怪物的实例。为了支持游戏中的每种怪物，我们可以用暴力方式——为每种怪物类做一个生成器类，导致一个并行的类层级：</p>
 <p><img src="images/prototype-hierarchies.png" alt=""></p>
 <blockquote>
-<p><strong>译注</strong>：我挖了一本落满灰尘的 UML 书来画这张图。空心三角箭头表示“继承自“。</p>
+<p><strong>译注</strong>：我挖了一本落满灰尘的 UML 书来画这张图。空心三角箭头 <img src="images/arrow-inherits.png" alt=""> 表示“继承自“。</p>
 </blockquote>
 <p>实现起来是这样：</p>
 <pre><code class="language-cpp">class Spawner {
